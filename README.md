@@ -5,15 +5,17 @@ measure combining fluctuation (RMSSD, standardized by the scale range) and
 distribution (deviation of sorted window values from a uniform grid), after
 Kaiser (2017).
 
+Current version: **0.1.0** (reworked 2026-12-29; zero hard dependencies;
+`R CMD check --as-cran`: 0 errors, 0 warnings). Version 0.0.2-1 was on CRAN
+2018–2024 and was archived because the maintainer email bounced, not because
+of check failures; 0.1.0 was resubmitted in December 2026.
+
 ## Installation
 
 ```r
 devtools::install_github("tkasci/dyncomp")
 library(dyncomp)
 ```
-
-(Version 0.0.2-1 was on CRAN 2018-2024; it was archived because the
-maintainer email bounced, not because of check failures.)
 
 ## Usage
 
@@ -25,15 +27,101 @@ complexity(x, scaleMin = 1, scaleMax = 10, width = 10, measure = "fluctuation")
 complexity(x, scaleMin = 1, scaleMax = 10, width = 10, measure = "distribution")
 ```
 
-Windows are right-aligned (the value at position `i` uses `x[(i-width+1):i]`),
-so no future data enters any window. Windows containing `NA` yield `NA`.
+Windows are right-aligned (the value at position `i` uses
+`x[(i - width + 1):i]`), so no future data enters any window. Windows
+containing `NA` yield `NA`. Note: with the default `scaleMin`/`scaleMax`
+(observed min/max of the whole series), earlier values depend on later
+observations through the scale bounds — pass fixed theoretical bounds for
+real-time use.
 
-## Validity
+## Validation
 
-`vignette("dyncomp-validity", package = "dyncomp")` reproduces Table 1 of the
-preprint (logistic-map validation against the Lyapunov exponent and
-permutation entropy) exactly, and documents known discrepancies between the
-preprint text, the released code, and the published figures.
+Full details and reproduction code: `vignette("dyncomp-validity")` and
+`tests/testthat/test-table1.R` (skipped on CRAN).
+
+### Worked example (preprint p. 3 vector)
+
+For `x = c(3, 3, 5, 10, 6, 1, 4, 3, 2, 7)` with bounds [1, 10], width 10:
+
+| measure | value |
+|---|---|
+| fluctuation f | 0.3813196 |
+| distribution d | 0.7777778 |
+| compound f × d | 0.2965819 |
+
+Note: the preprint *text* (pp. 2–4) describes different formulas — MSSD-based
+fluctuation and `d = mean(...)` instead of `1 - mean(...)` — which give
+f = 0.1454, d = 0.2222, compound = 0.0323 for the same vector. All released
+code (CRAN 0.0.2-1, the OSF supplement, this package) implements the values
+above, and the preprint's own Table 1 was computed with them. See the
+vignette for a full discussion.
+
+### Table 1 of Kaiser (2017) — reproduced exactly
+
+Logistic map r = 3.1…4 (901 sequences, z-transformed), Lyapunov exponent λ
+(censored at 0, as in the preprint), permutation entropy (PE, word length 6)
+via statcomp. Correlations with λ, per-window min/max scale bounds:
+
+| window | d ~ λ | f ~ λ | PE ~ λ |
+|---|---|---|---|
+| 5 | .688 | −.748 | – |
+| 7 | .769 | −.769 | – |
+| 10 | .817 | −.811 | .661 |
+| 20 | .886 | −.853 | .842 |
+| 40 | .915 | −.864 | .901 |
+| 60 | .928 | −.867 | .920 |
+| 80 | .931 | −.869 | .928 |
+| 100 | .932 | −.869 | .931 |
+
+All 40 correlations in the preprint's Table 1 reproduce to ~3 decimals
+(including the PE columns). This reproduction is locked in as a regression
+test.
+
+### Head-to-head: dyncomp vs casnet vs PE vs rolling SD
+
+Same validation setup; casnet 0.6.0 (`dc_win`: Schiepek & Strunk fluctuation
+intensity F × distribution uniformity D), statcomp PE, and a naive rolling-SD
+baseline (sd / range). Correlations with λ:
+
+| window | dyn f | dyn d | dyn compound | casnet F | casnet D | casnet DC | PE | roll SD |
+|---|---|---|---|---|---|---|---|---|
+| 5 | −.747 | .688 | .538 | −.745 | .612 | −.596 | – | −.687 |
+| 10 | −.811 | .817 | .705 | −.816 | .563 | −.725 | .661 | −.752 |
+| 20 | −.853 | .886 | .810 | −.852 | .700 | −.789 | .842 | −.812 |
+| 100 | −.869 | .932 | .883 | −.869 | .810 | −.825 | .931 | −.824 |
+
+Findings (audit of 2026-12-29):
+
+- `d` is the strongest small-window measure: beats casnet D at every window
+  and PE at every window ≤ 80 (ties at 100). The preprint's small-window
+  advantage over PE holds up.
+- `f` and casnet's F (the Schiepek & Strunk coefficient) are a statistical
+  tie — the preprint summary's claim that S&S "surpassed" dyncomp's f is not
+  supported by this head-to-head.
+- The compound (f × d) is consistently weaker than `d` alone; the preprint
+  never validated the compound.
+- casnet's compound correlates *negatively* with λ (opposite sign to
+  dyncomp's compound).
+- A naive rolling SD is competitive (ties `d` at w = 5); with uncensored λ at
+  w = 100 it even beats `d` — the preprint's λ censoring flattered all
+  measures.
+- On the ESM case-study data (negative affect, width 7) dyncomp and casnet
+  agree strongly (r = .91 between compounds; nearly identical spike days).
+
+### Known discrepancies and caveats
+
+- Preprint text vs code formulas (see above); the vignette documents this in
+  detail.
+- The exact values of the preprint's Figure 4 are not reproducible from the
+  published supplement (which also contains a sign bug making all values
+  negative, center-aligned windows, and a copy-pasted threshold). The
+  qualitative claims (spikes near day 48, in days 127–140, around day
+  175–182) do replicate.
+- Fixed in 0.1.0: windows containing `NA` previously produced garbage values
+  (`sort()` dropped NAs via its `na.last = NA` default, so `diff()` vectors of
+  mismatched length were recycled); they now return `NA`.
+- Caveat: censoring negative Lyapunov exponents at 0 inflates all validity
+  coefficients (e.g. d ~ λ at w = 100: .932 censored vs .764 uncensored).
 
 ## References
 
