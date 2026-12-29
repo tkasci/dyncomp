@@ -12,7 +12,8 @@
 #' @param scaleMin,scaleMax Theoretical minimum and maximum of the scale `x`
 #'   is measured on. Defaults to the observed `min()` / `max()` of `x`
 #'   (ignoring `NA`s). Must be single finite numbers with
-#'   `scaleMin < scaleMax`.
+#'   `scaleMin < scaleMax`. If observed values fall outside supplied
+#'   bounds, a warning is issued (see Details).
 #' @param width Window width (number of observations per window). Must be a
 #'   single integer `>= 2` and `<= length(x)`. Default `7`.
 #' @param measure Which value to return: `"complexity"` (default, `f * d`),
@@ -29,7 +30,10 @@
 #' * **Fluctuation**: `f = RMSSD(w) / (scaleMax - scaleMin)`, where
 #'   `RMSSD(w) = sqrt(sum(diff(w)^2) / (n - 1))` is the root mean square of
 #'   successive differences (Von Neumann et al., 1941). `f` equals 1 for a
-#'   window alternating between `scaleMin` and `scaleMax`.
+#'   window alternating between `scaleMin` and `scaleMax`. `f` is bounded in
+#'   `[0, 1]` only when the data lie within the supplied bounds; values
+#'   outside them can push `f` above 1, and a warning is issued in that
+#'   case (`d` remains in `[0, 1]` by construction).
 #' * **Distribution**: the sorted window values are compared to a uniform grid
 #'   `seq(scaleMin, scaleMax, length.out = n)`. With
 #'   `dev = diff(uniform) - diff(sort(w))`, only positive deviations
@@ -122,6 +126,16 @@ complexity <- function(x, scaleMin = min(x, na.rm = TRUE),
     stop("'rescale' must be TRUE or FALSE.", call. = FALSE)
   }
   measure <- match.arg(measure)
+
+  # --- scale-bounds check --------------------------------------------------
+  # Never fires with the default bounds (observed min/max); with supplied
+  # bounds it warns when data fall outside, because f is bounded in [0, 1]
+  # only within the scale range (d stays in [0, 1] by construction).
+  if (any(x < scaleMin | x > scaleMax, na.rm = TRUE)) {
+    warning("some values of 'x' lie outside [scaleMin, scaleMax]; ",
+            "the fluctuation coefficient f can then exceed 1.",
+            call. = FALSE)
+  }
 
   # --- moving windows (right-aligned; base R, no dependencies) -------------
   fluctuation <- .roll_apply(x, width, .fluct_degree,

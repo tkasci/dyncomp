@@ -57,7 +57,7 @@ test_that("d is invariant under shuffling, f is not", {
 
 test_that("coefficients are equivariant under affine rescaling", {
   set.seed(42)
-  x <- rnorm(11, 5, 2)
+  x <- runif(11, 2, 8) # stay inside the fixed bounds [1, 9] (no bounds warning)
   a <- 3
   b <- 2.5
   for (measure in c("fluctuation", "distribution", "complexity")) {

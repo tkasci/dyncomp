@@ -115,11 +115,11 @@ test_that("windows are right-aligned: no future data enters any window", {
   set.seed(7)
   x <- round(runif(30, 1, 7), 1)
   x_changed_future <- x
-  x_changed_future[25] <- 99
+  x_changed_future[25] <- 99 # outside the fixed bounds [1, 7]: warns by design
   # with FIXED scale bounds, past values are unaffected by future data
   expect_equal(complexity(x, scaleMin = 1, scaleMax = 7, width = 7)[1:20],
-               complexity(x_changed_future, scaleMin = 1, scaleMax = 7,
-                          width = 7)[1:20])
+               suppressWarnings(complexity(x_changed_future, scaleMin = 1,
+                                           scaleMax = 7, width = 7)[1:20]))
   # value at position i equals the value computed from the truncated series
   expect_equal(complexity(x, scaleMin = 1, scaleMax = 7, width = 7)[15],
                complexity(x[1:15], scaleMin = 1, scaleMax = 7, width = 7)[15])
@@ -135,4 +135,24 @@ test_that("default scale bounds depend on the whole series (documented)", {
   # ?complexity ("pass fixed theoretical bounds for real-time use").
   expect_false(isTRUE(all.equal(complexity(x, width = 7)[1:20],
                                 complexity(x_changed_future, width = 7)[1:20])))
+})
+
+test_that("values outside supplied scale bounds warn (f can exceed 1)", {
+  x <- c(1, 2, 3, 4, 5)
+  expect_warning(complexity(x, scaleMin = 2, scaleMax = 4, width = 3),
+                 "outside")
+  expect_no_warning(complexity(x, scaleMin = 1, scaleMax = 5, width = 3))
+  expect_no_warning(complexity(x, width = 3)) # default bounds = observed range
+  # NA values are ignored by the bounds check
+  expect_no_warning(complexity(c(1, NA, 3), scaleMin = 1, scaleMax = 3,
+                               width = 2))
+  # f actually exceeds 1 when data lie outside the bounds ...
+  f <- suppressWarnings(complexity(c(0, 10, 0, 10), scaleMin = 2, scaleMax = 8,
+                                   width = 4, measure = "fluctuation"))
+  expect_gt(f[4], 1)
+  # ... while d stays in [0, 1] by construction
+  d <- suppressWarnings(complexity(c(0, 10, 0, 10), scaleMin = 2, scaleMax = 8,
+                                   width = 4, measure = "distribution"))
+  expect_gte(d[4], 0)
+  expect_lte(d[4], 1)
 })

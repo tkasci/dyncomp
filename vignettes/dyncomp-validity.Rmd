@@ -11,6 +11,12 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
                       fig.height = 4)
 library(dyncomp)
+# naive baseline used throughout: rolling SD standardized by the window
+# range (sd / (max - min)); 0 for constant windows
+sd_range <- function(v) {
+  r <- max(v) - min(v)
+  if (r == 0) 0 else sd(v) / r
+}
 ```
 
 ## The measure
@@ -119,6 +125,25 @@ All 40 correlations match Table 1 of the preprint to three decimals
 the Lyapunov exponent and outperforms permutation entropy at small window
 sizes — reproduces exactly.
 
+The same setup with **uncensored** exponents (negative values kept)
+weakens the correlations, especially at large windows:
+
+```{r table1-uncensored, eval = requireNamespace("statcomp", quietly = TRUE)}
+comp <- fluct * dist
+sdw <- sapply(windows, function(w) {
+  sapply(1:901, function(i) sd_range(orbit.z[1:w, i]))
+})
+tab_unc <- data.frame(
+  window = windows,
+  f = sapply(seq_along(windows), function(k) cor(fluct[, k], lyap)),
+  d = sapply(seq_along(windows), function(k) cor(dist[, k], lyap)),
+  compound = sapply(seq_along(windows), function(k) cor(comp[, k], lyap)),
+  sd = sapply(seq_along(windows), function(k) cor(sdw[, k], lyap))
+)
+knitr::kable(round(tab_unc, 3), digits = 3,
+             caption = "Table 1 setup with uncensored lambda")
+```
+
 Caveats of the validation setup, for interpretation:
 
 * Negative Lyapunov exponents were censored at 0 (514 of 901 values). With
@@ -128,6 +153,162 @@ Caveats of the validation setup, for interpretation:
 * Permutation entropy with word length 6 at window 10 rests on only 5
   overlapping words, so the small-window comparison is against a starved
   PE configuration.
+
+## Ground truth beyond the logistic map: the tent map
+
+The logistic-map validation carries three complications: negative
+Lyapunov exponents in periodic windows (censored at 0 in the preprint),
+a numerical exponent estimate, and z-scaled series with per-window
+bounds. The tent map `T_a(x) = a * min(x, 1 - x)` on `[0, 1]` removes
+all three: its Lyapunov exponent is exactly `lambda = ln a`, monotone
+in `a`, with no periodic windows and no censoring. For `a <= 1` the
+orbit dies to the fixed point 0 (ordered regime); for `a > 1` the map
+is chaotic. The chunk mirrors the Table 1 design (2000 iterations,
+last 100 points, first-`w` window per series) but uses the raw orbit
+with the natural fixed bounds `[0, 1]`.
+
+```{r tentmap}
+windows <- c(5, 7, 10, 20, 40, 60, 80, 100)
+tent.map <- compiler::cmpfun(function(a, x, N, M) {
+  z <- 1:N
+  z[1] <- x
+  for (i in c(1:(N - 1))) z[i + 1] <- a * min(z[i], 1 - z[i])
+  z[c((N - M):N)]
+})
+a_grid <- seq(0.5, 2, by = 0.005)
+set.seed(987654321)
+orbits <- sapply(a_grid, tent.map, x = 0.1, N = 2000, M = 99)
+lambda <- log(a_grid) # exact, uncensored
+
+tstat <- function(w, measure) {
+  sapply(seq_along(a_grid), function(i) {
+    v <- orbits[1:w, i]
+    complexity(v, scaleMin = 0, scaleMax = 1, width = w,
+               measure = measure)[w]
+  })
+}
+tfluct <- sapply(windows, function(w) tstat(w, "fluctuation"))
+tdist  <- sapply(windows, function(w) tstat(w, "distribution"))
+tcomp  <- tfluct * tdist
+tsdw   <- sapply(windows, function(w) {
+  sapply(seq_along(a_grid), function(i) sd_range(orbits[1:w, i]))
+})
+tcors <- function(mat, idx) {
+  sapply(seq_along(windows), function(k) cor(mat[idx, k], lambda[idx]))
+}
+all_idx <- seq_along(a_grid)
+chaos_idx <- which(a_grid > 1)
+tab_tent_full <- data.frame(window = windows,
+  f = tcors(tfluct, all_idx), d = tcors(tdist, all_idx),
+  compound = tcors(tcomp, all_idx), sd = tcors(tsdw, all_idx))
+tab_tent_chaos <- data.frame(window = windows,
+  f = tcors(tfluct, chaos_idx), d = tcors(tdist, chaos_idx),
+  compound = tcors(tcomp, chaos_idx), sd = tcors(tsdw, chaos_idx))
+knitr::kable(round(tab_tent_full, 3), digits = 3,
+             caption = "Tent map, full grid a in [0.5, 2], lambda = ln a")
+knitr::kable(round(tab_tent_chaos, 3), digits = 3,
+             caption = "Tent map, chaotic subgrid a in (1, 2]")
+```
+
+In the ordered regime (`a <= 1`) the orbit decays to a constant, so all
+four statistics are exactly 0 there; the full-grid correlations
+(roughly .8-.9 for `f` and `d` across windows) mostly reflect
+order-vs-chaos discrimination. Within the chaotic regime, where
+`lambda = ln a` is exact and positive, both coefficients track the
+exponent almost perfectly at large windows (`f` and `d` above .95 at
+window 100, compound about .92), while the naive sd/range baseline
+*anti*-correlates with lambda there (about -.87 at window 100). This
+is the cleanest validity evidence so far — no censoring, no numerical
+exponent, no periodic windows — and it separates the coefficients
+from the naive baseline by sign, not just by magnitude.
+
+### The scaling, not the system, sets the sign of f~lambda
+
+Table 1 reports a *negative* `f~lambda` correlation. The 2x2 below
+crosses system (logistic vs tent) with scaling (raw orbit + fixed
+natural bounds vs z-scaled series + per-window min/max bounds), on the
+positive-lambda subgrid with uncensored exponents:
+
+```{r scaling}
+logistic.map <- compiler::cmpfun(function(r, x, N, M) {
+  z <- 1:N
+  z[1] <- x
+  for (i in c(1:(N - 1))) z[i + 1] <- r * z[i] * (1 - z[i])
+  z[c((N - M):N)]
+})
+r_grid <- seq(3.1, 4, by = 0.01)
+a_grid2 <- seq(0.5, 2, by = 0.01)
+set.seed(987654321)
+orb_log <- sapply(r_grid, logistic.map, x = 0.1, N = 2000, M = 99)
+orb_tent <- sapply(a_grid2, tent.map, x = 0.1, N = 2000, M = 99)
+lyap_one <- compiler::cmpfun(function(r, n_iter = 10000, burn = 300) {
+  xn1 <- runif(1)
+  lyp <- 0
+  for (i in seq_len(n_iter)) {
+    xn <- xn1
+    xn1 <- r * xn * (1 - xn)
+    if (i > burn) lyp <- lyp + log(abs(r - 2 * r * xn1))
+  }
+  lyp / n_iter
+})
+set.seed(42)
+lam_log <- vapply(r_grid, lyap_one, numeric(1))
+lam_tent <- log(a_grid2)
+
+cell <- function(orbits, scaling) {
+  if (scaling == "z") {
+    for (i in seq_len(ncol(orbits))) {
+      s <- sd(orbits[, i])
+      orbits[, i] <- if (s > 0) as.vector(scale(orbits[, i])) else 0
+    }
+  }
+  out <- matrix(NA_real_, nrow = ncol(orbits), ncol = 2 * length(windows))
+  for (k in seq_along(windows)) {
+    w <- windows[k]
+    for (i in seq_len(ncol(orbits))) {
+      v <- orbits[1:w, i]
+      lo <- if (scaling == "z") min(v) else 0
+      hi <- if (scaling == "z") max(v) else 1
+      if (!is.finite(lo) || !is.finite(hi) || lo >= hi) next
+      out[i, 2 * k - 1] <- complexity(v, scaleMin = lo, scaleMax = hi,
+                                      width = w, measure = "fluctuation")[w]
+      out[i, 2 * k] <- complexity(v, scaleMin = lo, scaleMax = hi,
+                                  width = w, measure = "distribution")[w]
+    }
+  }
+  out
+}
+cors_at <- function(mat, lam, w) {
+  k <- which(windows == w)
+  pos <- lam > 0
+  c(f = cor(mat[pos, 2 * k - 1], lam[pos], use = "pairwise.complete.obs"),
+    d = cor(mat[pos, 2 * k], lam[pos], use = "pairwise.complete.obs"))
+}
+cells <- list(log_raw = cell(orb_log, "raw"), log_z = cell(orb_log, "z"),
+              tent_raw = cell(orb_tent, "raw"), tent_z = cell(orb_tent, "z"))
+lams <- list(log_raw = lam_log, log_z = lam_log,
+             tent_raw = lam_tent, tent_z = lam_tent)
+tab_scaling <- do.call(rbind, lapply(names(cells), function(nm) {
+  c20 <- cors_at(cells[[nm]], lams[[nm]], 20)
+  c100 <- cors_at(cells[[nm]], lams[[nm]], 100)
+  data.frame(f_w20 = c20["f"], d_w20 = c20["d"],
+             f_w100 = c100["f"], d_w100 = c100["d"])
+}))
+tab_scaling <- cbind(
+  cell = c("logistic, raw + fixed [0,1]", "logistic, z-scaled + per-window",
+           "tent, raw + fixed [0,1]", "tent, z-scaled + per-window"),
+  round(tab_scaling, 3))
+knitr::kable(tab_scaling, row.names = FALSE,
+             caption = "f~lambda / d~lambda, positive-lambda subgrid, uncensored")
+```
+
+With raw orbits and fixed bounds, `f~lambda` is positive in both
+systems; with z-scaling and per-window bounds it flips strongly
+negative in both. `d~lambda` stays positive in all four cells. The
+negative `f~lambda` of Table 1 is therefore an artifact of the
+z-scaling/per-window-bounds setup, not a property of the fluctuation
+coefficient: with fixed theoretical bounds (the real-time use case),
+both coefficients track the Lyapunov exponent positively.
 
 ## Analytic ground truth (no Lyapunov exponent needed)
 
@@ -165,7 +346,9 @@ tab <- data.frame(
   rho = c(0, 0.3, 0.5, 0.8, 0.95),
   f_observed = sapply(c(0, 0.3, 0.5, 0.8, 0.95), function(rho) {
     x <- ar1(rho)
-    win(x, "fluctuation", -5, 5)
+    # AR(1) draws can exceed the arbitrary [-5, 5] scale; f = RMSSD / s
+    # holds regardless, so the bounds warning is muted here
+    suppressWarnings(win(x, "fluctuation", -5, 5))
   }),
   f_theory = sqrt(2 * (1 - c(0, 0.3, 0.5, 0.8, 0.95))) *
     (1 / sqrt(1 - c(0, 0.3, 0.5, 0.8, 0.95)^2)) / 10
@@ -282,7 +465,10 @@ phase_surrogate <- function(x) {
   as.numeric(Re(fft(X, inverse = TRUE) / n)) + mu
 }
 stat_fn <- function(v, b) {
-  cx <- complexity(v, scaleMin = b[1], scaleMax = b[2], width = 7)
+  # phase-randomized surrogates can overshoot the fixed scale bounds
+  # (FT ringing, caveated below); the bounds warning is expected here
+  cx <- suppressWarnings(complexity(v, scaleMin = b[1], scaleMax = b[2],
+                                    width = 7))
   thr <- mean(cx[1:127], na.rm = TRUE) + qnorm(.95) * sd(cx[1:127], na.rm = TRUE)
   c(n_above = sum(cx > thr, na.rm = TRUE),
     max_transition = max(cx[127:140], na.rm = TRUE),
@@ -368,3 +554,6 @@ components:
   observed ranges; pass theoretical scale bounds for comparability.
 * Constant input with default bounds, `width < 2`, and other invalid
   inputs now raise errors instead of silently returning `NaN`/`NA`.
+* `f` is bounded in [0, 1] only when the data lie within the supplied
+  scale bounds; values outside them can push `f` above 1 (a warning is
+  issued). `d` stays in [0, 1] by construction.

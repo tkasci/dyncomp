@@ -31,7 +31,9 @@ test_that("f matches the AR(1) analytic formula", {
     set.seed(1)
     x <- ar1(rho)
     sigma <- 1 / sqrt(1 - rho^2)  # stationary SD, sigma_e = 1
-    f_obs <- win(x, "fluctuation", -s / 2, s / 2)
+    # AR(1) draws can exceed the arbitrary [-5, 5] scale; f = RMSSD / s holds
+    # regardless of the bounds, so the bounds warning is muted here.
+    f_obs <- suppressWarnings(win(x, "fluctuation", -s / 2, s / 2))
     f_theory <- sqrt(2 * (1 - rho)) * sigma / s
     # observed deviations at this seed are <= 0.0012; threshold gives 4x margin
     expect_true(abs(f_obs - f_theory) < 0.005,

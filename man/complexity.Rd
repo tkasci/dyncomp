@@ -22,7 +22,8 @@ recycled).}
 \item{scaleMin, scaleMax}{Theoretical minimum and maximum of the scale \code{x}
 is measured on. Defaults to the observed \code{min()} / \code{max()} of \code{x}
 (ignoring \code{NA}s). Must be single finite numbers with
-\code{scaleMin < scaleMax}.}
+\code{scaleMin < scaleMax}. If observed values fall outside supplied
+bounds, a warning is issued (see Details).}
 
 \item{width}{Window width (number of observations per window). Must be a
 single integer \verb{>= 2} and \verb{<= length(x)}. Default \code{7}.}
@@ -49,7 +50,10 @@ For a window \code{w} of \code{n = width} values:
 \item \strong{Fluctuation}: \code{f = RMSSD(w) / (scaleMax - scaleMin)}, where
 \code{RMSSD(w) = sqrt(sum(diff(w)^2) / (n - 1))} is the root mean square of
 successive differences (Von Neumann et al., 1941). \code{f} equals 1 for a
-window alternating between \code{scaleMin} and \code{scaleMax}.
+window alternating between \code{scaleMin} and \code{scaleMax}. \code{f} is bounded in
+\verb{[0, 1]} only when the data lie within the supplied bounds; values
+outside them can push \code{f} above 1, and a warning is issued in that
+case (\code{d} remains in \verb{[0, 1]} by construction).
 \item \strong{Distribution}: the sorted window values are compared to a uniform grid
 \code{seq(scaleMin, scaleMax, length.out = n)}. With
 \code{dev = diff(uniform) - diff(sort(w))}, only positive deviations

@@ -102,11 +102,32 @@ Findings (audit of 2026-12-29):
   never validated the compound.
 - casnet's compound correlates *negatively* with λ (opposite sign to
   dyncomp's compound).
-- A naive rolling SD is competitive (ties `d` at w = 5); with uncensored λ at
-  w = 100 it even beats `d` — the preprint's λ censoring flattered all
-  measures.
+- A naive rolling SD (sd/range per window) is competitive in magnitude
+  (ties `d` at w = 5; with uncensored λ at w = 100, |r| = .77 vs `d`'s .76,
+  with opposite sign) — the preprint's λ censoring flattered all measures.
 - On the ESM case-study data (negative affect, width 7) dyncomp and casnet
   agree strongly (r = .91 between compounds; nearly identical spike days).
+
+### Beyond the logistic map: tent map, uncensored λ, scaling sensitivity
+
+- **Tent map** (`T_a(x) = a·min(x, 1−x)`; exact λ = ln a, monotone, no
+  periodic windows, no censoring; raw orbits, fixed bounds [0, 1]): within
+  the chaotic regime (a > 1) f and d track λ almost perfectly at large
+  windows (r ≈ .96–.98 at w = 100; compound ≈ .92–.93), while the naive
+  sd/range baseline anti-correlates (≈ −.87). In the ordered regime
+  (a ≤ 1) all measures are exactly 0.
+- **Uncensored λ (Table 1 setup):** keeping negative exponents weakens the
+  correlations — d ~ λ at w = 100: .932 → .764; f ~ λ: −.869 → −.782;
+  compound: .883 → .751.
+- **Scaling sensitivity (2×2: system × scaling):** the negative f ~ λ of
+  Table 1 is an artifact of z-scaling with per-window min/max bounds. With
+  raw orbits and fixed natural bounds, f ~ λ is positive in both systems
+  (weakly for the logistic map, strongly for the tent map at ≈ +.93 or
+  higher at w = 100, positive-λ subgrid); d ~ λ stays positive in all
+  four cells.
+
+Reproduction code: `vignette("dyncomp-validity")` (section "Ground truth
+beyond the logistic map: the tent map").
 
 ### Known discrepancies and caveats
 

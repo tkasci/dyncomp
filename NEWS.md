@@ -1,3 +1,14 @@
+# dyncomp 0.2.0.9000 (development version)
+
+- `complexity()` now warns when observed values fall outside the supplied
+  `scaleMin`/`scaleMax`: `f` is bounded in [0, 1] only within the scale
+  range (`d` stays in [0, 1] by construction).
+- Vignette: Table 1 re-correlated with uncensored Lyapunov exponents;
+  new tent-map ground-truth section (exact lambda = ln a, no periodic
+  windows, no censoring); new scaling-sensitivity analysis showing the
+  negative f~lambda of Table 1 is an artifact of z-scaling with
+  per-window bounds.
+
 # dyncomp 0.2.0
 
 - Added `tests/testthat/test-analytic-nulls.R`: f against the AR(1)
