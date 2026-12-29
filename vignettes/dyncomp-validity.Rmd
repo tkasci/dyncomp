@@ -17,6 +17,19 @@ sd_range <- function(v) {
   r <- max(v) - min(v)
   if (r == 0) 0 else sd(v) / r
 }
+# ROC machinery for the detection-power section: threshold grid and
+# trapezoid AUC over (FPR, TPR) points
+k_grid <- c(-2, 0, 0.5, 1, 1.645, 2, 2.5, 3, 4, 6)
+auc_trapezoid <- function(tpr, fpr) {
+  o <- order(fpr); f <- fpr[o]; t <- tpr[o]
+  sum(diff(f) * (t[-1] + t[-length(t)]) / 2)
+}
+# round only the numeric columns of a data frame (round() fails otherwise)
+round_df <- function(dat, digits = 3) {
+  nums <- vapply(dat, is.numeric, logical(1))
+  dat[nums] <- lapply(dat[nums], round, digits)
+  dat
+}
 ```
 
 ## The measure
@@ -506,6 +519,249 @@ scale-dependent. Caveat: phase-randomized surrogates can slightly
 overshoot bounded scales (FT ringing); an IAAFT variant would preserve the
 marginal distribution exactly.
 
+## Detection power: injected events and an item-level network
+
+The validity correlations above show that the measures *track* known
+quantities; they do not show that the measures *detect changes* at a
+usable false-alarm rate. This section injects known events into
+otherwise stationary series and scores detection with the preprint's own
+rule (its Figure 4 logic): a threshold at baseline mean + k * baseline
+SD of the measure, operating point k = 1.645, applied to right-aligned
+windows. The detection statistic is the maximum standardized post-event
+exceedance over days 128-140 (the preprint's transition zone); ROC
+curves sweep k, and decreases are scored symmetrically via the minimum.
+Series length 238 days, baseline days 1-127, event at day 128. Replicate
+counts are reduced for build time (R = 100 and 60; R = 200 gives the
+same conclusions).
+
+### Injected events in stationary AR(1) series
+
+Baseline: AR(1) with rho = 0.3, innovation SD 1, fixed bounds [-5, 5].
+Events at day 128: (a) variance shift (innovation SD 1 -> 2), (b) mean
+shift (level + 1.5), (c) dynamics shift (rho 0.3 -> 0.9 at constant
+stationary variance, innovation SD rescaled).
+
+```{r roc}
+set.seed(20261229)
+n <- 238; t_event <- 128; post_end <- 140; base_end <- 127
+widths_roc <- c(7, 20, 40)
+R_roc <- 100
+bounds_roc <- c(-5, 5)
+
+gen_ar <- function(n, t_event, rho_pre, sig_pre, rho_post, sig_post, shift) {
+  x <- numeric(n)
+  x[1] <- rnorm(1, 0, sig_pre / sqrt(1 - rho_pre^2))
+  for (i in 2:n) {
+    post <- i >= t_event
+    rho <- if (post) rho_post else rho_pre
+    sig <- if (post) sig_post else sig_pre
+    c_prev <- if (post && i - 1 >= t_event) shift else 0
+    c_now <- if (post) shift else 0
+    x[i] <- c_now + rho * (x[i - 1] - c_prev) + rnorm(1, 0, sig)
+  }
+  x
+}
+sig_dyn <- sqrt(1 - 0.9^2) / sqrt(1 - 0.3^2)
+conds <- list(
+  null     = list(0.3, 1, 0.3, 1, 0),
+  variance = list(0.3, 1, 0.3, 2, 0),
+  mean     = list(0.3, 1, 0.3, 1, 1.5),
+  dynamics = list(0.3, 1, 0.9, sig_dyn, 0)
+)
+
+one_rep_roc <- function(cc) {
+  x <- gen_ar(n, t_event, cc[[1]], cc[[2]], cc[[3]], cc[[4]], cc[[5]])
+  out <- list()
+  for (w in widths_roc) {
+    f <- suppressWarnings(complexity(x, scaleMin = bounds_roc[1],
+                                     scaleMax = bounds_roc[2], width = w,
+                                     measure = "fluctuation"))
+    d <- suppressWarnings(complexity(x, scaleMin = bounds_roc[1],
+                                     scaleMax = bounds_roc[2], width = w,
+                                     measure = "distribution"))
+    for (mn in c("f", "d", "compound")) {
+      m <- switch(mn, f = f, d = d, compound = f * d)
+      base <- m[w:base_end]; post <- m[t_event:post_end]
+      mb <- mean(base); sb <- sd(base)
+      out[[paste(w, mn, sep = "_")]] <- c(max_z = max((post - mb) / sb),
+                                          min_z = min((post - mb) / sb))
+    }
+  }
+  out
+}
+res_roc <- lapply(conds, function(cc)
+  replicate(R_roc, one_rep_roc(cc), simplify = FALSE))
+
+roc_rows <- list()
+for (cn in names(conds)[-1]) {
+  for (w in widths_roc) {
+    for (mn in c("f", "d", "compound")) {
+      key <- paste(w, mn, sep = "_")
+      ev <- sapply(res_roc[[cn]], function(r) r[[key]])
+      nu <- sapply(res_roc[["null"]], function(r) r[[key]])
+      tpr_i <- sapply(k_grid, function(k) mean(ev["max_z", ] > k))
+      fpr_i <- sapply(k_grid, function(k) mean(nu["max_z", ] > k))
+      tpr_d <- sapply(k_grid, function(k) mean(-ev["min_z", ] > k))
+      fpr_d <- sapply(k_grid, function(k) mean(-nu["min_z", ] > k))
+      roc_rows[[length(roc_rows) + 1]] <- data.frame(
+        event = cn, width = w, measure = mn,
+        AUC_inc = auc_trapezoid(tpr_i, fpr_i),
+        AUC_dec = auc_trapezoid(tpr_d, fpr_d),
+        TPR_rule = mean(ev["max_z", ] > 1.645),
+        FPR_rule = mean(nu["max_z", ] > 1.645),
+        TPR_rule_dec = mean(-ev["min_z", ] > 1.645))
+    }
+  }
+}
+tab_roc <- do.call(rbind, roc_rows)
+
+wide_auc <- function(dat, col) {
+  evs <- unique(dat$event); ws <- sort(unique(dat$width))
+  out <- expand.grid(event = evs, width = ws, stringsAsFactors = FALSE)
+  for (mn in c("f", "d", "compound")) {
+    out[[mn]] <- mapply(function(e, w) {
+      dat[[col]][dat$event == e & dat$width == w & dat$measure == mn]
+    }, out$event, out$width)
+  }
+  out
+}
+```
+
+```{r roc-tables}
+knitr::kable(round_df(wide_auc(tab_roc, "AUC_inc")), digits = 3,
+             caption = "AUC, increase direction (max post-event exceedance)")
+knitr::kable(round_df(wide_auc(tab_roc, "AUC_dec")), digits = 3,
+             caption = "AUC, decrease direction (min post-event exceedance)")
+```
+
+Findings:
+
+* **Variance shifts** are detected well by all three measures, best at
+  small windows (AUC about .87-.98 at w = 7-20, increase direction),
+  declining to .82-.92 at w = 40.
+* **Mean (level) shifts** are nearly invisible to `f` (AUC about .5,
+  chance) and only moderately visible to `d` (AUC .60-.78, better at
+  larger windows): the measure tracks fluctuation and distributional
+  shape, not level.
+* **Dynamics shifts** (persistence up at constant variance) are detected
+  as *decreases* in `f` and `d` (AUC up to about .93 at small windows).
+  The one-sided above-threshold rule misses them entirely (TPR about
+  .05); monitoring rules must be two-sided or direction-aware.
+* At the preprint operating point (k = 1.645, max over 13 post days) the
+  false-alarm rate is high (FPR about .21-.37); AUC is the fairer
+  summary. The compound never beats its components decisively.
+
+### Item-level network with a correlation shift
+
+Four Likert items (1-7, discrete with ties) driven by a latent
+equicorrelated Gaussian factor model with mild AR(1) temporal dependence
+(rho = 0.3). Event at day 128: the between-item correlation shifts from
+.2 to .8 (network connectivity increase); the null keeps it at .2.
+Analyzed per item and on the aggregate scale score (item mean), under
+fixed theoretical bounds [1, 7] vs observed min/max bounds.
+
+```{r network}
+set.seed(20261229)
+p <- 4; rho_ar <- 0.3
+widths_net <- c(7, 20)
+R_net <- 60
+breaks <- qnorm((1:6) / 7)
+
+gen_network <- function(n, t_event, rho_b_pre, rho_b_post) {
+  z <- matrix(0, n, p)
+  e <- matrix(rnorm(n * p), n, p)
+  g0 <- rnorm(n)
+  for (t in 1:n) {
+    rho_b <- if (t >= t_event) rho_b_post else rho_b_pre
+    e[t, ] <- sqrt(rho_b) * g0[t] + sqrt(1 - rho_b) * e[t, ]
+    z[t, ] <- if (t == 1) e[t, ] / sqrt(1 - rho_ar^2) else
+      rho_ar * z[t - 1, ] + sqrt(1 - rho_ar^2) * e[t, ]
+  }
+  x <- matrix(findInterval(z, breaks) + 1, n, p)
+  list(items = x, aggregate = rowMeans(x))
+}
+
+one_rep_net <- function(rho_b_pre, rho_b_post) {
+  net <- gen_network(n, t_event, rho_b_pre, rho_b_post)
+  series <- c(list(aggregate = net$aggregate),
+              setNames(as.list(as.data.frame(net$items)),
+                       paste0("item", 1:p)))
+  out <- list()
+  for (sn in names(series)) {
+    v <- series[[sn]]
+    for (bnd in c("fixed", "observed")) {
+      for (w in widths_net) {
+        args <- if (bnd == "fixed") list(scaleMin = 1, scaleMax = 7) else list()
+        f <- suppressWarnings(do.call(complexity,
+          c(list(x = v, width = w, measure = "fluctuation"), args)))
+        d <- suppressWarnings(do.call(complexity,
+          c(list(x = v, width = w, measure = "distribution"), args)))
+        for (mn in c("f", "d", "compound")) {
+          m <- switch(mn, f = f, d = d, compound = f * d)
+          base <- m[w:base_end]; post <- m[t_event:post_end]
+          mb <- mean(base); sb <- sd(base)
+          out[[paste(sn, bnd, w, mn, sep = "_")]] <-
+            c(max_z = max((post - mb) / sb), min_z = min((post - mb) / sb))
+        }
+      }
+    }
+  }
+  out
+}
+res_null_net <- replicate(R_net, one_rep_net(0.2, 0.2), simplify = FALSE)
+res_shift_net <- replicate(R_net, one_rep_net(0.2, 0.8), simplify = FALSE)
+
+net_rows <- list()
+for (key in names(res_null_net[[1]])) {
+  parts <- strsplit(key, "_")[[1]]
+  sn <- parts[1]; bnd <- parts[2]; w <- as.integer(parts[3]); mn <- parts[4]
+  ev <- sapply(res_shift_net, function(r) r[[key]])
+  nu <- sapply(res_null_net, function(r) r[[key]])
+  tpr_i <- sapply(k_grid, function(k) mean(ev["max_z", ] > k))
+  fpr_i <- sapply(k_grid, function(k) mean(nu["max_z", ] > k))
+  net_rows[[length(net_rows) + 1]] <- data.frame(
+    series = sn, bounds = bnd, width = w, measure = mn,
+    AUC_inc = auc_trapezoid(tpr_i, fpr_i),
+    TPR_rule = mean(ev["max_z", ] > 1.645),
+    FPR_rule = mean(nu["max_z", ] > 1.645))
+}
+tab_net <- do.call(rbind, net_rows)
+item_mean <- aggregate(cbind(AUC_inc, TPR_rule, FPR_rule) ~
+                         bounds + width + measure,
+                       data = tab_net[tab_net$series != "aggregate", ], mean)
+item_mean$series <- "items (mean of 4)"
+tab_net_summ <- rbind(tab_net[tab_net$series == "aggregate", ],
+                      item_mean[, names(tab_net)])
+```
+
+```{r network-table}
+net_wide <- unique(tab_net_summ[, c("series", "bounds", "width")])
+get_val <- function(col, mn, s, b, w) {
+  tab_net_summ[[col]][tab_net_summ$series == s & tab_net_summ$bounds == b &
+                      tab_net_summ$width == w & tab_net_summ$measure == mn]
+}
+for (mn in c("f", "d", "compound")) {
+  net_wide[[paste0("AUC_", mn)]] <- mapply(get_val, "AUC_inc", mn,
+    net_wide$series, net_wide$bounds, net_wide$width)
+}
+net_wide$TPR_rule <- mapply(get_val, "TPR_rule", "compound",
+                            net_wide$series, net_wide$bounds, net_wide$width)
+net_wide$FPR_rule <- mapply(get_val, "FPR_rule", "compound",
+                            net_wide$series, net_wide$bounds, net_wide$width)
+knitr::kable(round_df(net_wide), digits = 3, row.names = FALSE,
+             caption = "Correlation shift .2 -> .8: AUC (increase direction) and operating point at k = 1.645 (compound)")
+```
+
+* The correlation shift is **invisible in single items** (AUC about .50,
+  chance — the marginals are unchanged) but **clearly detectable in the
+  aggregate scale score** (AUC about .79-.89 at w = 7, increase
+  direction): the network change shows up in the joint score, not the
+  parts.
+* Fixed theoretical bounds [1, 7] vs observed min/max bounds make no
+  difference here (AUC differences below .01): with items spanning the
+  full Likert range the two coincide. The consequential scaling axis is
+  per-window vs fixed bounds (previous section), not fixed vs observed.
+
 ## Relation to Schiepek & Strunk (2010)
 
 The measure follows the concept of Schiepek & Strunk (2010), Biol Cybern
@@ -535,8 +791,9 @@ components:
   ("positive Lyapunov exponent" throughout, never stated in the text;
   their Fig. 3b is flat at exactly 0 where the true lambda is negative).
   The preprint followed this practice; as shown above it inflates all
-  validity coefficients, and with uncensored lambda even a naive rolling
-  SD beats `d` at large windows.
+  validity coefficients (with uncensored lambda, a naive sd/range
+  baseline reaches similar magnitude with opposite sign at large windows:
+  |r| about .77 vs `d`'s .76 at w = 100).
 
 ## Known limitations
 

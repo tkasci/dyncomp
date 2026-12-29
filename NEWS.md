@@ -8,6 +8,10 @@
   windows, no censoring); new scaling-sensitivity analysis showing the
   negative f~lambda of Table 1 is an artifact of z-scaling with
   per-window bounds.
+- Vignette/README: detection-power (ROC) study — injected variance, mean,
+  and dynamics shifts scored with the preprint's threshold rule, plus an
+  item-level network simulation with a between-item correlation shift
+  (detectable in the aggregate score, invisible in single items).
 
 # dyncomp 0.2.0
 

@@ -129,6 +129,30 @@ Findings (audit of 2026-12-29):
 Reproduction code: `vignette("dyncomp-validity")` (section "Ground truth
 beyond the logistic map: the tent map").
 
+### Detection power (injected events and an item-level network)
+
+Threshold rule as in the preprint's Figure 4 (baseline mean + k·SD,
+operating point k = 1.645; ROC by sweeping k; event at day 128, post
+window days 128–140, 238-day series):
+
+- **Variance shifts** (innovation SD 1→2): detected well by all measures,
+  best at small windows (AUC ≈ .87–.98 at w = 7–20).
+- **Mean (level) shifts**: nearly invisible to f (AUC ≈ .5); d detects
+  moderately (AUC ≈ .60–.78, better at larger windows). The measure
+  tracks shape, not level.
+- **Dynamics shifts** (ρ 0.3→0.9 at constant variance): detected as
+  *decreases* (AUC up to ≈ .93); the one-sided above-threshold rule
+  misses them (TPR ≈ .05) — monitoring rules must be two-sided.
+- The preprint operating point is liberal (FPR ≈ .21–.37 over 13 post
+  days); the compound never beats its components decisively.
+- **Item-level network** (4 Likert items, between-item correlation shift
+  .2→.8): invisible in single items (AUC ≈ .50, marginals unchanged) but
+  detectable in the aggregate scale score (AUC ≈ .79–.89 at w = 7);
+  fixed [1,7] vs observed bounds make no difference here.
+
+Reproduction code: `vignette("dyncomp-validity")` (section "Detection
+power").
+
 ### Known discrepancies and caveats
 
 - Preprint text vs code formulas (see above); the vignette documents this in
