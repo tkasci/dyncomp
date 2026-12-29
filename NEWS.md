@@ -34,8 +34,12 @@
 
 ## Packaging
 
-- `zoo` moved from `Depends` to `Imports`; explicit `export(complexity)`
-  instead of `exportPattern()`.
+- Dropped the `zoo` dependency entirely (previously `Depends`): rolling
+  windows are computed in base R (`.roll_apply`), producing identical values
+  (locked by the backward-compatibility regression tests against the
+  zoo-based CRAN 0.0.2-1 reference values). The package now has zero hard
+  dependencies.
+- Explicit `export(complexity)` instead of `exportPattern()`.
 - testthat (edition 3) suite, including a Table 1 reproduction regression
   test (skipped on CRAN).
 - ESM case-study data shipped in `inst/extdata` (CC-BY 4.0; attribution in

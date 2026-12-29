@@ -123,13 +123,11 @@ complexity <- function(x, scaleMin = min(x, na.rm = TRUE),
   }
   measure <- match.arg(measure)
 
-  # --- moving windows -----------------------------------------------------
-  fluctuation <- zoo::rollapply(x, width, .fluct_degree,
-                                scaleMin = scaleMin, scaleMax = scaleMax,
-                                fill = NA, align = "right")
-  distribution <- zoo::rollapply(x, width, .dist_degree,
-                                 scaleMin = scaleMin, scaleMax = scaleMax,
-                                 fill = NA, align = "right")
+  # --- moving windows (right-aligned; base R, no dependencies) -------------
+  fluctuation <- .roll_apply(x, width, .fluct_degree,
+                             scaleMin = scaleMin, scaleMax = scaleMax)
+  distribution <- .roll_apply(x, width, .dist_degree,
+                              scaleMin = scaleMin, scaleMax = scaleMax)
 
   out <- switch(measure,
                 complexity = fluctuation * distribution,
@@ -139,6 +137,21 @@ complexity <- function(x, scaleMin = min(x, na.rm = TRUE),
   if (rescale) {
     out <- .rescale_to(out, scaleMin, scaleMax)
   }
+  out
+}
+
+# Right-aligned rolling window application: the value at position i is
+# FUN(x[(i - width + 1):i], ...); the first width - 1 positions are NA.
+# Produces the same values as zoo::rollapply(..., fill = NA, align = "right")
+# for numeric vectors, without the zoo dependency.
+.roll_apply <- function(x, width, FUN, ...) {
+  n <- length(x)
+  out <- rep(NA_real_, n)
+  starts <- seq_len(n - width + 1L)
+  out[width:n] <- vapply(starts, function(i) {
+    FUN(x[i:(i + width - 1L)], ...)
+  }, numeric(1))
+  names(out) <- names(x)
   out
 }
 
