@@ -200,10 +200,49 @@ The figure-generating script was apparently never published; the
 threshold heights in Figure 4 (approx. 0.02 / 0.037 / 0.037) match no
 combination of the released code and scale bounds tested.
 
+## Relation to Schiepek & Strunk (2010)
+
+The measure follows the concept of Schiepek & Strunk (2010), Biol Cybern
+102:197-207, whose implementation differs from dyncomp's in both
+components:
+
+* **Fluctuation.** S&S's F (their eq. 1) is a turning-point ("points of
+  return") fluctuation intensity: it requires slope-change detection,
+  which is ill-defined on noisy or flat data. dyncomp's `f` is the plain
+  RMSSD (Von Neumann et al., 1941) standardized by the scale range —
+  O(n), no detection step, provably in [0, 1] when the data lie within
+  the bounds (f = 1 exactly for alternating extremes). In the logistic-map
+  head-to-head against casnet's implementation of F, the two are a
+  statistical tie (see the README).
+* **Distribution.** S&S's D (their eq. 2) applies the same Heaviside step
+  as dyncomp's `pmax(dev, 0)`, but their *printed* equation is defective:
+  it lacks the outer normalization (a constant window with m = 7 on scale
+  [1, 7] gives D = 1 - 126 = -125, contradicting their printed claim
+  0 <= D <= 1; their figures plot D inside [0, 1], so their code must
+  normalize in a way the paper never prints), and their uniform grid is
+  anchored at y_i = I * i rather than at xmin (the two coincide only when
+  xmin = I, which their Fig. 1 example satisfies by coincidence).
+  dyncomp's `d` is provably in [0, 1] with d = 1 iff the window is exactly
+  the uniform grid, and costs O(n log n) (one sort) against S&S's O(m^4)
+  all-pairs sum.
+* **Validation practice.** S&S also censor the Lyapunov exponent at 0
+  ("positive Lyapunov exponent" throughout, never stated in the text;
+  their Fig. 3b is flat at exactly 0 where the true lambda is negative).
+  The preprint followed this practice; as shown above it inflates all
+  validity coefficients, and with uncensored lambda even a naive rolling
+  SD beats `d` at large windows.
+
 ## Known limitations
 
-* The distribution coefficient penalizes only clustering, not gaps: a
-  bimodal window with a large empty region scores high on `d`.
+* The one-sided penalty in `d` (`pmax(dev, 0)`) is **lossless under
+  per-window min/max bounds**: the sorted window then spans the grid range
+  exactly, the deviations sum to zero, and
+  `d = 1 - mean(|dev|) / (2 * I)` with `I` the uniform grid spacing
+  (verified exactly in `tests/testthat/test-invariance.R`). It is
+  genuinely one-sided only under *fixed* bounds wider than the observed
+  range (e.g. the case-study bounds [-3, 3] vs observed [-1, 1.1]): there,
+  clustering is penalized but large gaps are not, and a bimodal window
+  with a large empty region can score high on `d`.
 * With default `scaleMin`/`scaleMax` (observed min/max of the whole
   series), values are not comparable across series with different
   observed ranges; pass theoretical scale bounds for comparability.

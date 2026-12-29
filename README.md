@@ -120,6 +120,10 @@ Findings (audit of 2026-12-29):
 - Fixed in 0.1.0: windows containing `NA` previously produced garbage values
   (`sort()` dropped NAs via its `na.last = NA` default, so `diff()` vectors of
   mismatched length were recycled); they now return `NA`.
+- The one-sided penalty in `d` is **lossless under per-window min/max
+  bounds** (d = 1 − ½·mean|dev|/I exactly, because the deviations then sum to
+  zero); it is genuinely one-sided (large gaps unpenalized) only under fixed
+  bounds wider than the observed range.
 - Caveat: censoring negative Lyapunov exponents at 0 inflates all validity
   coefficients (e.g. d ~ λ at w = 100: .932 censored vs .764 uncensored).
 
