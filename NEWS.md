@@ -1,4 +1,4 @@
-# dyncomp 0.1.0.9000 (development version)
+# dyncomp 0.2.0
 
 - Added `tests/testthat/test-analytic-nulls.R`: f against the AR(1)
   analytic formula, random-walk RMSSD = increment SD, logistic map r = 4
@@ -10,7 +10,6 @@
   lambda censoring), the lossless one-sided penalty under per-window
   bounds, and an ESM surrogate test (iid-shuffle and phase-randomized
   nulls, B = 499).
-
 - Added `tests/testthat/test-invariance.R`: 69 exact structural-property
   assertions — shuffle invariance of `d` vs order sensitivity of `f`,
   affine equivariance (positive/negative scale factors, fixed and
@@ -19,6 +18,10 @@
   constant, d = 1 uniform grid, d = 0 constant window), and the lossless
   one-sided penalty under per-window bounds (d = 1 - mean|dev|/(2I)
   exactly, because the deviations then sum to zero).
+- README: new validation section (exact Table 1 reproduction of Kaiser
+  2017, head-to-head comparison against casnet 0.6.0, caveats).
+- The measure itself is unchanged relative to 0.1.0; values are identical
+  (locked by the regression tests).
 
 # dyncomp 0.1.0
 
