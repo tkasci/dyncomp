@@ -129,6 +129,63 @@ Caveats of the validation setup, for interpretation:
   overlapping words, so the small-window comparison is against a starved
   PE configuration.
 
+## Analytic ground truth (no Lyapunov exponent needed)
+
+The coefficients also have exact targets under known models, which gives
+validation independent of the chaotic-system setup (locked in as
+`tests/testthat/test-analytic-nulls.R`):
+
+* **AR(1):** with innovation SD `sigma_e` and autocorrelation `rho`,
+  RMSSD -> `sigma * sqrt(2(1 - rho))` with stationary SD
+  `sigma = sigma_e / sqrt(1 - rho^2)`, so
+  `f -> sqrt(2(1 - rho)) * sigma / s`. For a random walk (`rho = 1`),
+  RMSSD equals the increment SD.
+* **Logistic map at r = 4:** the invariant density is arcsine and
+  E[(x' - x)^2] = 1/4 exactly, so `f -> 0.5` with bounds [0, 1].
+* **d nulls** (window 100, per-window bounds): iid uniform data give
+  d = 0.633 +/- 0.025, arcsine-distributed data (U-shaped, mass at the
+  extremes) give d = 0.578 +/- 0.030 — the null expectation of `d` is
+  window-width dependent and well below 1, and the uniform null scores
+  higher than the arcsine null.
+
+```{r analytic}
+ar1 <- function(rho, n = 10000, sigma_e = 1) {
+  e <- rnorm(n, 0, sigma_e)
+  x <- numeric(n)
+  x[1] <- e[1] / sqrt(1 - rho^2)
+  for (i in 2:n) x[i] <- rho * x[i - 1] + e[i]
+  x
+}
+win <- function(v, measure, scaleMin, scaleMax) {
+  complexity(v, scaleMin = scaleMin, scaleMax = scaleMax,
+             width = length(v), measure = measure)[length(v)]
+}
+set.seed(1)
+tab <- data.frame(
+  rho = c(0, 0.3, 0.5, 0.8, 0.95),
+  f_observed = sapply(c(0, 0.3, 0.5, 0.8, 0.95), function(rho) {
+    x <- ar1(rho)
+    win(x, "fluctuation", -5, 5)
+  }),
+  f_theory = sqrt(2 * (1 - c(0, 0.3, 0.5, 0.8, 0.95))) *
+    (1 / sqrt(1 - c(0, 0.3, 0.5, 0.8, 0.95)^2)) / 10
+)
+knitr::kable(round(tab, 4), caption = "AR(1): observed vs analytic f (s = 10)")
+
+set.seed(1)
+n <- 50000
+x <- numeric(n); x[1] <- runif(1)
+for (i in 2:n) x[i] <- 4 * x[i - 1] * (1 - x[i - 1])
+cat("logistic map r = 4, bounds [0,1]: f =",
+    round(win(x[1001:n], "fluctuation", 0, 1), 4), "(theory: 0.5)\n")
+
+d_win <- function(v) win(v, "distribution", min(v), max(v))
+set.seed(3); d_unif <- replicate(200, d_win(runif(100)))
+set.seed(4); d_arc  <- replicate(200, d_win(sin(pi * runif(100) / 2)^2))
+cat(sprintf("d nulls (window 100): iid uniform %.3f +/- %.3f | arcsine %.3f +/- %.3f\n",
+            mean(d_unif), sd(d_unif), mean(d_arc), sd(d_arc)))
+```
+
 ## Case study: ESM data of a depressive patient
 
 The dataset (Kossakowski et al., 2017, CC-BY 4.0, shipped in
