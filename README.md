@@ -8,7 +8,7 @@ Kaiser (2017).
 ## Installation
 
 ```r
-devtools::install_github("tkaiser86/dyncomp")
+devtools::install_github("tkasci/dyncomp")
 library(dyncomp)
 ```
 

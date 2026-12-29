@@ -13,6 +13,8 @@ Description: Computes a dynamic complexity measure for short and
     so that no future data enters any window, which suits real-time
     monitoring of short time series.
 License: MIT + file LICENSE
+URL: https://github.com/tkasci/dyncomp, https://osf.io/gwtkx/
+BugReports: https://github.com/tkasci/dyncomp/issues
 Suggests:
     knitr,
     rmarkdown,
