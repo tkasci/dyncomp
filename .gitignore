@@ -2,5 +2,8 @@
 .Rhistory
 .RData
 .Ruserdata
+.Rapp.history
 dyncomp.Rproj
 .DS_Store
+*.tar.gz
+*.Rcheck/

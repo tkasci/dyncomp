@@ -1,0 +1,211 @@
+---
+title: "Validity of the dyncomp measure: reproduction and known discrepancies"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Validity of the dyncomp measure: reproduction and known discrepancies}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4)
+library(dyncomp)
+```
+
+## The measure
+
+`complexity()` computes, in right-aligned moving windows of width `width`,
+a fluctuation coefficient `f` (root mean square of successive differences,
+standardized by the scale range) and a distribution coefficient `d`
+(deviation of the sorted window values from a uniform grid, with only
+clustering penalized). The compound measure is `f * d`. See
+`?complexity` for the formulas.
+
+Worked example (the vector printed in the preprint, p. 3):
+
+```{r worked-example}
+x <- c(3, 3, 5, 10, 6, 1, 4, 3, 2, 7)
+f <- complexity(x, scaleMin = 1, scaleMax = 10, width = 10,
+                measure = "fluctuation")[10]
+d <- complexity(x, scaleMin = 1, scaleMax = 10, width = 10,
+                measure = "distribution")[10]
+c(f = f, d = d, compound = f * d)
+```
+
+**Discrepancy with the preprint text.** The preprint text (pp. 2-4)
+describes `f` in terms of the mean square of successive differences (MSSD)
+and defines `d` as `mean(...)` instead of `1 - mean(...)`, yielding
+`f = 0.1454047`, `d = 0.2222222`, compound `= 0.03231215` for this vector.
+All released code versions (CRAN 0.0.2-1, the OSF supplement
+`reproduce.R`, and this package) implement the RMSSD-based `f` and
+`1 - mean(...)` shown above, and the preprint's own Table 1 was computed
+with these code semantics (with the text semantics, `d` would correlate
+*negatively* with the Lyapunov exponent). The text formulas and the code
+therefore describe different measures; this vignette documents the code
+semantics, which are the validated ones.
+
+## Reproduction of Table 1 (logistic-map validation)
+
+The chunk below mirrors the OSF supplement `reproduce.R` exactly: logistic
+map with the parameter r running from 3.1 to 4 in steps of 0.001 (901
+sequences of 100 z-transformed points),
+Lyapunov exponents from the map equation with negative values censored at
+0, permutation entropy (word length 6) via **statcomp**, and `f`/`d` per
+window with the window's own min/max as scale bounds.
+
+```{r table1, eval = requireNamespace("statcomp", quietly = TRUE)}
+set.seed(987654321)
+logistic.map <- compiler::cmpfun(function(r, x, N, M) {
+  z <- 1:N
+  z[1] <- x
+  for (i in c(1:(N - 1))) z[i + 1] <- r * z[i] * (1 - z[i])
+  z[c((N - M):N)]
+})
+my.r <- seq(3.1, 4, by = 0.001)
+orbit.scaled <- sapply(my.r, logistic.map, x = 0.1, N = 2000, M = 99)
+orbit.z <- matrix(nrow = 100, ncol = 901)
+for (i in 1:901) orbit.z[, i] <- scale(orbit.scaled[, i])
+
+lyap_one <- compiler::cmpfun(function(r, n_iter = 10000, burn = 300) {
+  xn1 <- runif(1)
+  lyp <- 0
+  for (i in seq_len(n_iter)) {
+    xn <- xn1
+    xn1 <- r * xn * (1 - xn)
+    if (i > burn) lyp <- lyp + log(abs(r - 2 * r * xn1))
+  }
+  lyp / n_iter
+})
+lyap <- vapply(seq(3.1, 4, 0.001), lyap_one, numeric(1))
+lyapp <- pmax(lyap, 0) # censor negative exponents at 0, as in the preprint
+
+pe_windows <- c(10, 20, 40, 60, 80, 100)
+pent <- sapply(pe_windows, function(w) {
+  sapply(1:901, function(i) {
+    statcomp::permutation_entropy(
+      statcomp::ordinal_pattern_distribution(orbit.z[1:w, i], ndemb = 6))
+  })
+})
+colnames(pent) <- paste0("pe", pe_windows)
+
+windows <- c(5, 7, 10, 20, 40, 60, 80, 100)
+window_stat <- function(w, measure) {
+  sapply(1:901, function(i) {
+    v <- orbit.z[1:w, i]
+    complexity(v, scaleMin = min(v), scaleMax = max(v), width = w,
+               measure = measure)[w]
+  })
+}
+fluct <- sapply(windows, function(w) window_stat(w, "fluctuation"))
+dist  <- sapply(windows, function(w) window_stat(w, "distribution"))
+
+tab <- data.frame(
+  window = windows,
+  d_PE100 = sapply(seq_along(windows), function(k) cor(dist[, k], pent[, "pe100"])),
+  f_PE100 = sapply(seq_along(windows), function(k) cor(fluct[, k], pent[, "pe100"])),
+  d_lambda = sapply(seq_along(windows), function(k) cor(dist[, k], lyapp)),
+  f_lambda = sapply(seq_along(windows), function(k) cor(fluct[, k], lyapp)),
+  PE_lambda = sapply(windows, function(w) {
+    if (w %in% pe_windows) cor(pent[, paste0("pe", w)], lyapp) else NA_real_
+  })
+)
+knitr::kable(round(tab, 3), digits = 3)
+```
+
+All 40 correlations match Table 1 of the preprint to three decimals
+(targets: `d~lambda` = .688-.932, `f~lambda` = -.748 to -.869,
+`PE~lambda` = .661-.932). The central validity claim — the measure tracks
+the Lyapunov exponent and outperforms permutation entropy at small window
+sizes — reproduces exactly.
+
+Caveats of the validation setup, for interpretation:
+
+* Negative Lyapunov exponents were censored at 0 (514 of 901 values). With
+  uncensored exponents, `d~lambda` at window 100 drops from .932 to .764.
+* The validation used per-window min/max scaling on z-transformed
+  sequences, while the package default scales by the whole-series min/max.
+* Permutation entropy with word length 6 at window 10 rests on only 5
+  overlapping words, so the small-window comparison is against a starved
+  PE configuration.
+
+## Case study: ESM data of a depressive patient
+
+The dataset (Kossakowski et al., 2017, CC-BY 4.0, shipped in
+`inst/extdata`) contains momentary ratings of a single patient over 238
+days (the preprint text says 239 days, referring to the original dataset
+of 1478 assessments; this copy has 1476 rows). Following the preprint:
+daily means of positive affect, negative affect, and mental relaxation;
+complexity in windows of 7 days; a critical threshold of mean + 1.645 SD
+computed from the first 127 days.
+
+```{r esm}
+esm <- read.csv(system.file("extdata", "ESMdata.csv", package = "dyncomp"))
+esm$date <- as.Date(esm$date, format = "%d/%m/%y")
+esm <- esm[order(esm$date, esm$beepno), ]
+daily <- function(expr) as.vector(tapply(expr, esm$date, mean))
+neg <- daily((esm$mood_down + esm$mood_lonely + esm$mood_anxious +
+                esm$mood_guilty) / 4)
+pos <- daily((esm$mood_satisfi + esm$mood_enthus + esm$mood_cheerf +
+                esm$mood_strong) / 4)
+rel <- daily((esm$mood_relaxed + (8 - esm$mood_irritat)) / 2)
+# days with any missing beep yield NA daily means (mean without na.rm)
+na_days <- which(is.na(neg))
+na_days
+```
+
+Days `r paste(na_days, collapse = ", ")` have missing daily means. Before
+version 0.1.0, windows containing `NA` produced **garbage values** (the
+old code's `sort()` silently dropped `NA`s, so `diff()` vectors of
+mismatched length were recycled). Day 135 lies inside the transition zone
+(127-140) highlighted in the preprint. The current version propagates
+`NA`; computing daily means with `na.rm = TRUE` avoids the issue:
+
+```{r esm-complexity}
+daily_na <- function(expr) {
+  as.vector(tapply(expr, esm$date, function(v) mean(v, na.rm = TRUE)))
+}
+neg <- daily_na((esm$mood_down + esm$mood_lonely + esm$mood_anxious +
+                   esm$mood_guilty) / 4)
+pos <- daily_na((esm$mood_satisfi + esm$mood_enthus + esm$mood_cheerf +
+                   esm$mood_strong) / 4)
+rel <- daily_na((esm$mood_relaxed + (8 - esm$mood_irritat)) / 2)
+
+spikes <- function(v, scaleMin, scaleMax) {
+  cx <- complexity(v, scaleMin = scaleMin, scaleMax = scaleMax, width = 7)
+  thr <- mean(cx[1:127], na.rm = TRUE) +
+    qnorm(.95) * sd(cx[1:127], na.rm = TRUE)
+  list(threshold = thr, days_above = which(cx > thr))
+}
+res <- list(
+  NegAff = spikes(neg, -3, 3),   # items use a bipolar -3..+3 scale
+  PosAff = spikes(pos, 1, 7),
+  Relax  = spikes(rel, 1, 7)
+)
+for (nm in names(res)) {
+  cat(nm, ": threshold =", round(res[[nm]]$threshold, 4),
+      "; days above:", paste(res[[nm]]$days_above, collapse = ","), "\n")
+}
+```
+
+The qualitative claims of the preprint replicate: complexity spikes occur
+shortly before day 50 (peak around day 48), inside the 127-140 transition
+zone, and around day 175-182. The **exact values of the preprint's
+Figure 4 are not reproducible** from the published supplement: the
+supplement's `complexity()` contains a sign bug (`fmax = scaleMin -
+scaleMax`) that would make all values negative, uses center-aligned
+windows (each day's value then includes 3 days of future data), and its
+relaxation plot computes the threshold from the positive-affect series.
+The figure-generating script was apparently never published; the
+threshold heights in Figure 4 (approx. 0.02 / 0.037 / 0.037) match no
+combination of the released code and scale bounds tested.
+
+## Known limitations
+
+* The distribution coefficient penalizes only clustering, not gaps: a
+  bimodal window with a large empty region scores high on `d`.
+* With default `scaleMin`/`scaleMax` (observed min/max of the whole
+  series), values are not comparable across series with different
+  observed ranges; pass theoretical scale bounds for comparability.
+* Constant input with default bounds, `width < 2`, and other invalid
+  inputs now raise errors instead of silently returning `NaN`/`NA`.

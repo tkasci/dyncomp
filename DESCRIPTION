@@ -1,12 +1,27 @@
 Package: dyncomp
 Type: Package
-Title: Complexity of Short and Coarse-Grained Time Series
-Version: 0.0.2-1
-Author: Tim Kaiser
-Maintainer: Tim Kaiser <Tim.Kaiser@sbg.ac.at>
-Depends: zoo
-Description: While there are many well-established measures for identifying critical fluctuations and phase transitions, these measures only work with many points of measurement and thus are unreliable when studying short and coarse-grained time series. This package provides a measure for complexity in a time series that does not rely on long time series (Kaiser (2017), <doi:10.17605/OSF.IO/GWTKX>). 
+Title: Dynamic Complexity of Short and Coarse-Grained Time Series
+Version: 0.1.0
+Authors@R: person("Tim", "Kaiser", email = "tim@tkaiser.science",
+    role = c("aut", "cre"))
+Description: Computes a dynamic complexity measure for short and
+    coarse-grained time series in moving windows. The measure combines a
+    fluctuation coefficient (root mean square of successive differences,
+    standardized by the scale range) with a distribution coefficient
+    (deviation of the sorted window values from a uniform grid), following
+    Kaiser (2017) <doi:10.31219/osf.io/azc74_v1>. Windows are right-aligned
+    so that no future data enters any window, which suits real-time
+    monitoring of short time series.
 License: MIT + file LICENSE
-LazyData: TRUE
-RoxygenNote: 6.0.1
-Suggests: testthat
+Imports:
+    zoo
+Suggests:
+    knitr,
+    rmarkdown,
+    statcomp,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.0
