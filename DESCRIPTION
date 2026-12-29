@@ -1,7 +1,7 @@
 Package: dyncomp
 Type: Package
 Title: Dynamic Complexity of Short and Coarse-Grained Time Series
-Version: 0.1.0
+Version: 0.1.0.9000
 Authors@R: person("Tim", "Kaiser", email = "tim@tkaiser.science",
     role = c("aut", "cre"))
 Description: Computes a dynamic complexity measure for short and

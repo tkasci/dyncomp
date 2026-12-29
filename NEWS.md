@@ -1,3 +1,14 @@
+# dyncomp 0.1.0.9000 (development version)
+
+- Added `tests/testthat/test-invariance.R`: 69 exact structural-property
+  assertions — shuffle invariance of `d` vs order sensitivity of `f`,
+  affine equivariance (positive/negative scale factors, fixed and
+  per-window bounds), sign-flip and time-reversal invariance of `f`,
+  exact [0,1] bounds with attainment (f = 1 alternating extremes, f = 0
+  constant, d = 1 uniform grid, d = 0 constant window), and the lossless
+  one-sided penalty under per-window bounds (d = 1 - mean|dev|/(2I)
+  exactly, because the deviations then sum to zero).
+
 # dyncomp 0.1.0
 
 ## Behavior changes (validity fixes)
