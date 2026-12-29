@@ -1,5 +1,16 @@
 # dyncomp 0.1.0.9000 (development version)
 
+- Added `tests/testthat/test-analytic-nulls.R`: f against the AR(1)
+  analytic formula, random-walk RMSSD = increment SD, logistic map r = 4
+  f -> 0.5 (arcsine invariant density), and d nulls at window 100
+  (iid uniform 0.633 +/- 0.025, arcsine 0.578 +/- 0.030, uniform >
+  arcsine). All numbers re-verified independently before encoding.
+- Vignette: new sections on analytic ground truth, the relation to
+  Schiepek & Strunk (2010) (including their defective printed eq. 2 and
+  lambda censoring), the lossless one-sided penalty under per-window
+  bounds, and an ESM surrogate test (iid-shuffle and phase-randomized
+  nulls, B = 499).
+
 - Added `tests/testthat/test-invariance.R`: 69 exact structural-property
   assertions — shuffle invariance of `d` vs order sensitivity of `f`,
   affine equivariance (positive/negative scale factors, fixed and

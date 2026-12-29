@@ -257,6 +257,69 @@ The figure-generating script was apparently never published; the
 threshold heights in Figure 4 (approx. 0.02 / 0.037 / 0.037) match no
 combination of the released code and scale bounds tested.
 
+## Surrogate test: are the spikes exceptional?
+
+The spike days above could arise from ordinary linear-Gaussian
+variability. We test them against two null models (Theiler et al. 1992;
+Schreiber & Schmitz 2000): **iid shuffles** of the daily means (same
+values, no temporal order) and **phase-randomized surrogates** (same mean,
+variance and power spectrum, randomized phases — a linear-Gaussian null
+with identical autocorrelation). For each surrogate the whole pipeline is
+recomputed (complexity, threshold from the first 127 days) and three
+statistics compared: days above threshold, max complexity in the 127-140
+transition zone, and max complexity in days 40-60. p-values are
+(1 + #{surrogates >= observed}) / (B + 1) with B = 499, seed fixed.
+
+```{r surrogates}
+phase_surrogate <- function(x) {
+  n <- length(x); mu <- mean(x)
+  X <- fft(x - mu)
+  pos <- 2:ceiling(n / 2)
+  phi <- runif(length(pos), 0, 2 * pi)
+  X[pos] <- Mod(X[pos]) * exp(1i * phi)
+  X[n - pos + 2] <- Conj(X[pos])
+  if (n %% 2 == 0) X[n / 2 + 1] <- Re(X[n / 2 + 1]) * sample(c(-1, 1), 1)
+  as.numeric(Re(fft(X, inverse = TRUE) / n)) + mu
+}
+stat_fn <- function(v, b) {
+  cx <- complexity(v, scaleMin = b[1], scaleMax = b[2], width = 7)
+  thr <- mean(cx[1:127], na.rm = TRUE) + qnorm(.95) * sd(cx[1:127], na.rm = TRUE)
+  c(n_above = sum(cx > thr, na.rm = TRUE),
+    max_transition = max(cx[127:140], na.rm = TRUE),
+    max_day40_60 = max(cx[40:60], na.rm = TRUE))
+}
+series <- list(NegAff = neg, PosAff = pos, Relax = rel)
+bounds <- list(NegAff = c(-3, 3), PosAff = c(1, 7), Relax = c(1, 7))
+B <- 499
+set.seed(20261229)
+tab <- do.call(rbind, lapply(names(series), function(sn) {
+  v <- series[[sn]]; b <- bounds[[sn]]
+  obs <- stat_fn(v, b)
+  do.call(rbind, lapply(c("shuffle", "phase"), function(type) {
+    sur <- t(replicate(B, stat_fn(if (type == "shuffle") sample(v) else
+                                    phase_surrogate(v), b)))
+    p <- (1 + colSums(sur >= matrix(obs, nrow = B, ncol = 3, byrow = TRUE))) / (B + 1)
+    data.frame(scale = sn, null = type,
+               p_n_above = p[1], p_transition = p[2], p_day40_60 = p[3])
+  }))
+}))
+knitr::kable(tab, digits = 3, row.names = FALSE,
+             caption = "Surrogate p-values (B = 499)")
+```
+
+Overall, above-threshold days are more frequent than either null expects
+for all three scales (significant for positive affect and relaxation,
+marginal for negative affect). The **specific regions** the preprint
+highlights are exceptional only for negative affect: the 127-140
+transition-zone maximum beats the phase-randomized null (p = .010) and is
+marginal for days 40-60 (p = .068); for positive affect and relaxation the
+regional maxima are unremarkable (p = .45-.93, observed at or below the
+surrogate means). So the data support "more complexity spikes than a
+linear null expects" overall, but the specific early-warning regions are
+scale-dependent. Caveat: phase-randomized surrogates can slightly
+overshoot bounded scales (FT ringing); an IAAFT variant would preserve the
+marginal distribution exactly.
+
 ## Relation to Schiepek & Strunk (2010)
 
 The measure follows the concept of Schiepek & Strunk (2010), Biol Cybern
